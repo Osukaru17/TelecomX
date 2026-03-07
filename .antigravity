@@ -1,0 +1,193 @@
+# Antigravity Skills — TelecomX Churn Analysis
+
+## Project Summary
+
+**Repository:** TelecomX LATAM — Customer Churn Analysis
+**Type:** Data Science / Exploratory Data Analysis (EDA)
+**Language:** Python 3.10+
+**Primary File:** `TelecomX_LATAM.ipynb`
+
+---
+
+## Context for AI Assistance
+
+### What this project does
+
+This project analyzes why customers cancel their telecom subscriptions (churn).
+It processes ~7,043 records from a JSON API, cleans and transforms the data,
+and produces visualizations and statistical insights to guide retention strategies.
+
+### Data Pipeline Stages
+
+```
+API (JSON) ──► json_normalize ──► Clean ──► Encode ──► Feature Eng ──► EDA/Visualize
+```
+
+---
+
+## Best Skills / Patterns
+
+### 1. Efficient Data Ingestion
+
+```python
+import urllib.request, json
+import pandas as pd
+
+url = "https://raw.githubusercontent.com/ingridcristh/challenge2-data-science-LATAM/main/TelecomX_Data.json"
+with urllib.request.urlopen(url) as response:
+    df = pd.json_normalize(json.loads(response.read()))
+```
+
+**Tip:** The JSON is deeply nested (4 levels). Always use `pd.json_normalize()` — do not
+attempt manual recursion.
+
+### 2. Targeted Column Casting
+
+```python
+# Only cast columns that need it — don't blanket-convert everything
+df["Charges.Total"] = pd.to_numeric(df["Charges.Total"], errors="coerce")
+df["SeniorCitizen"] = df["SeniorCitizen"].astype(int)
+```
+
+### 3. Safe Binary Encoding
+
+```python
+replace_map = {"Yes": 1, "No": 0, "No phone service": 0, "No internet service": 0}
+binary_cols = ["Churn", "Partner", "Dependents", "PhoneService", "PaperlessBilling",
+               "OnlineSecurity", "OnlineBackup", "DeviceProtection",
+               "TechSupport", "StreamingTV", "StreamingMovies"]
+df[binary_cols] = df[binary_cols].replace(replace_map)
+```
+
+**Tip:** Apply `replace_map` to all binary columns in a single operation using
+`df[cols].replace(map)` for efficiency.
+
+### 4. Churn Rate Calculations
+
+```python
+# Overall
+churn_rate = df["Churn"].mean() * 100  # ~26.5%
+
+# By segment
+segment_churn = df.groupby("Contract")["Churn"].mean().mul(100).round(2)
+```
+
+### 5. Correlation Analysis
+
+```python
+# Top features correlated with churn
+corr_with_churn = (
+    df.select_dtypes("number")
+    .corr()["Churn"]
+    .drop("Churn")
+    .abs()
+    .sort_values(ascending=False)
+)
+print(corr_with_churn.head(10))
+```
+
+### 6. Visualization Helpers
+
+```python
+import matplotlib.pyplot as plt
+import seaborn as sns
+
+def plot_churn_by_category(df, col, title=None):
+    """Bar chart showing churn rate for each value in `col`."""
+    rates = df.groupby(col)["Churn"].mean().mul(100).sort_values()
+    fig, ax = plt.subplots(figsize=(8, 4))
+    rates.plot(kind="barh", ax=ax, color="steelblue")
+    ax.set_xlabel("Tasa de Churn (%)")
+    ax.set_title(title or f"Churn por {col}")
+    plt.tight_layout()
+    plt.show()
+
+def plot_correlation_heatmap(df):
+    """Full numeric correlation heatmap."""
+    fig, ax = plt.subplots(figsize=(12, 8))
+    sns.heatmap(
+        df.select_dtypes("number").corr(),
+        annot=True, fmt=".2f", cmap="coolwarm",
+        center=0, ax=ax,
+    )
+    ax.set_title("Matriz de Correlación")
+    plt.tight_layout()
+    plt.show()
+```
+
+---
+
+## Column Guide (Quick Reference)
+
+| Column | Values After Encoding | Notes |
+|---|---|---|
+| `customerID` | string | Unique ID, exclude from analysis |
+| `Churn` | 0 / 1 | **Target variable** |
+| `gender` | Male / Female | Keep as string for EDA |
+| `SeniorCitizen` | 0 / 1 | Already numeric |
+| `tenure` | 0–72 (months) | Key predictor — low tenure = high risk |
+| `Contract` | Month-to-month / One year / Two year | Keep as string |
+| `PaymentMethod` | 4 categories | Keep as string |
+| `InternetService` | DSL / Fiber optic / No | Keep as string |
+| `Charges.Monthly` | float | High value without add-ons → risk |
+| `Charges.Total` | float | Cast from string in raw data |
+| `Cuentas_Diarias` | float | Derived: `Charges.Monthly / 30` |
+
+---
+
+## Business Rules & Insights
+
+```yaml
+churn_rate_overall: 26.5%
+
+high_risk_profile:
+  contract: "Month-to-month"
+  tenure_months: "<6"
+  payment_method: "Electronic check"
+  internet_service: "Fiber optic"
+  add_ons: none
+
+low_risk_profile:
+  contract: "Two year"
+  tenure_months: ">24"
+  add_ons:
+    - OnlineSecurity
+    - OnlineBackup
+    - TechSupport
+    - DeviceProtection
+
+recommendations:
+  short_term:
+    - Incentivize migration from monthly to annual contracts
+    - Bundle add-on services in base packages
+    - Simplify automatic payment setup
+  medium_term:
+    - Retention program for tenure < 6 months
+    - Proactive outreach in first 90 days
+  long_term:
+    - Build ML churn prediction model
+    - Personalize offers based on usage patterns
+```
+
+---
+
+## Anti-patterns to Avoid
+
+- ❌ `df["col"] = df["col"].map({"Yes": 1, "No": 0})` — returns NaN for unknown values (e.g., `"No phone service"`); use `replace()` to preserve non-matching values unchanged
+- ❌ Calling `.corr()` on non-numeric columns — always filter with `select_dtypes("number")` first
+- ❌ Plotting without `plt.show()` in notebook cells — output may not render
+- ❌ Dropping rows with NaN in `Charges.Total` — impute with mean to preserve sample size
+- ❌ Encoding ordinal `Contract` as 0/1/2 without documentation — it affects model interpretability
+
+---
+
+## File Descriptions
+
+| File | Purpose |
+|---|---|
+| `TelecomX_LATAM.ipynb` | All analysis code — ETL, EDA, visualizations |
+| `TelecomX_Data.json` | Raw dataset (nested JSON, 7,043 records) |
+| `TelecomX_diccionario.md` | Column-level data dictionary |
+| `Readme.md` | Project overview and setup instructions |
+| `CLAUDE.md` | Claude Code instructions |
+| `.github/copilot-instructions.md` | GitHub Copilot instructions |
